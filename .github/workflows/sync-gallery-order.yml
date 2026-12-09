@@ -1,0 +1,55 @@
+name: Sync gallery reorder lists
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'content/tattoos/**.json'
+      - 'content/studio/**.json'
+      - '.github/scripts/sync-gallery-order.py'
+      - '.github/workflows/sync-gallery-order.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: gallery-order-main
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          filter: blob:none
+          sparse-checkout: |
+            /.github/scripts/
+            /content/tattoos/*.json
+            /content/studio/*.json
+            /content/tattoo-order.json
+            /content/studio-order.json
+          sparse-checkout-cone-mode: false
+      - name: Append missing gallery previews
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+
+          for attempt in 1 2 3; do
+            git fetch origin main
+            git reset --hard FETCH_HEAD
+            python3 .github/scripts/sync-gallery-order.py
+            git add content/tattoo-order.json content/studio-order.json
+            if git diff --cached --quiet; then
+              exit 0
+            fi
+
+            git commit -m 'Add new gallery previews to the reorder lists'
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+          done
+          exit 1
